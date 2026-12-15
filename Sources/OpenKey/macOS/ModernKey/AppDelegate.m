@@ -546,13 +546,47 @@ extern bool convertToolDontAlertWhenCompleted;
     RequestNewSession();
 }
 
+static BOOL modeRequestHasSaved = NO;
+static int modeRequestSavedLanguage = 0;
+
 -(void)activeAppChanged: (NSNotification*)note {
     if (vUseSmartSwitchKey && [OpenKeyManager isInited]) {
+        // A late "restore" must not flip the newly active app; Smart Switch owns its language.
+        modeRequestHasSaved = NO;
         OnActiveAppChanged();
     }
 }
 
+// External control, e.g. an editor forcing English outside insert mode. Contract: object "english" | "restore".
+-(void)receiveModeRequest: (NSNotification*)note {
+    int target;
+    if ([note.object isEqual:@"english"]) {
+        if (!modeRequestHasSaved) {
+            modeRequestSavedLanguage = vLanguage;
+            modeRequestHasSaved = YES;
+        }
+        target = 0;
+    } else if ([note.object isEqual:@"restore"]) {
+        if (!modeRequestHasSaved)
+            return;
+        modeRequestHasSaved = NO;
+        target = modeRequestSavedLanguage;
+    } else {
+        return;
+    }
+    if (target != vLanguage) {
+        [self onImputMethodChanged:NO]; // toggles; NO keeps forced switches out of Smart Switch state
+        RequestNewSession();
+    }
+}
+
 -(void)registerSupportedNotification {
+    [[NSDistributedNotificationCenter defaultCenter] addObserver:self
+                                                        selector:@selector(receiveModeRequest:)
+                                                            name:@"com.tuyenmai.openkey.mode"
+                                                          object:nil
+                                              suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+
     [[[NSWorkspace sharedWorkspace] notificationCenter] addObserver: self
                                                            selector: @selector(receiveWakeNote:)
                                                                name: NSWorkspaceDidWakeNotification object: NULL];
