@@ -34,4 +34,9 @@ extern map<Uint16, vector<Uint16>> _quickEndConsonant;
 extern map<Uint32, Uint32> _characterMap;
 
 extern Uint16 keyCodeToCharacter(const Uint32& keyCode);
+
+/**
+ * Return value when it is a supported code table, else 0 (Unicode)
+ */
+extern "C" int normalizeCodeTable(long value);
 #endif /* Vietnamese_h */

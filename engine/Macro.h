@@ -22,6 +22,14 @@ struct MacroData {
     vector<Uint32> macroContentCode; //converted of macroContent
 };
 
+enum MacroAddResult {
+    MacroAdded,
+    MacroNameInvalidLength,   // empty or over 255 bytes
+    MacroContentTooLong,      // over 65,535 bytes
+    MacroInvalidText,         // not valid UTF-8
+    MacroListFull             // a new name when 65,535 macros exist
+};
+
 /**
  * Call when you need to load macro data from disk
  */
@@ -48,9 +56,9 @@ bool hasMacro(const string& macroName);
 void getAllMacro(vector<vector<Uint32>>& keys, vector<string>& macroTexts, vector<string>& macroContents);
 
 /**
- * add new macro to memory
+ * add new macro to memory, or edit it; changes nothing unless it returns MacroAdded
  */
-bool addMacro(const string& macroText, const string& macroContent);
+MacroAddResult addMacro(const string& macroText, const string& macroContent);
 
 /**
  * delete macro from memory
@@ -68,8 +76,8 @@ void onTableCodeChange();
 void saveToFile(const string& path);
 
 /**
- * Load macro data from disk
+ * Load macro data from disk; returns the number of entries that addMacro rejected
  */
-void readFromFile(const string& path, const bool& append=true);
+int readFromFile(const string& path, const bool& append=true);
 
 #endif /* Macro_h */

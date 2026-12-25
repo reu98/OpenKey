@@ -574,3 +574,8 @@ Uint16 keyCodeToCharacter(const Uint32& keyCode) {
     }
     return 0;
 }
+
+extern "C" int normalizeCodeTable(long value) {
+    const long count = sizeof(_codeTable) / sizeof(_codeTable[0]);
+    return value >= 0 && value < count ? (int)value : 0;
+}

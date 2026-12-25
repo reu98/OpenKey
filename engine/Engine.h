@@ -195,7 +195,7 @@ void* vKeyInit();
 /**
  * Convert engine character to real character
  */
-Uint32 getCharacterCode(const Uint32& data);
+Uint32 getCharacterCode(const Uint32& data, const int& codeTable = vCodeTable);
 
 /**
  * MAIN entry point for each key
@@ -237,7 +237,12 @@ void vSetCheckSpelling();
 void vTempOffEngine(const bool& off=true);
 
 /**
- * some utils function
+ * Return value when it is a supported input type, else 0 (Telex)
+ */
+extern "C" int normalizeInputType(long value);
+
+/**
+ * some utils function; they return an empty string for invalid input
  */
 wstring utf8ToWideString(const string& str);
 string wideStringToUtf8(const wstring& str);

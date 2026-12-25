@@ -53,7 +53,7 @@
         [self showMessage:@"Bạn hãy chọn từ cần xoá!"];
         return;
     }
-    string text = [[self.macroName stringValue] UTF8String];
+    string text = [[self.macroName stringValue] UTF8String] ?: "";
     if (deleteMacro(text)) {
         [self saveAndReload];
         self.macroName.stringValue = @"";
@@ -68,10 +68,28 @@
         return;
     }
     
-    string text = [[self.macroName stringValue] UTF8String];
-    string content = [[self.macroContent stringValue] UTF8String];
+    const char* nameUtf8 = [[self.macroName stringValue] UTF8String]; //NULL for a lone surrogate
+    const char* contentUtf8 = [[self.macroContent stringValue] UTF8String];
+    if (nameUtf8 == NULL || contentUtf8 == NULL) {
+        [self showMessage:@"Nội dung có ký tự không hợp lệ."];
+        return;
+    }
+    //the full length, so that addMacro sees a NUL instead of a text cut at it
+    string text(nameUtf8, [[self.macroName stringValue] lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
+    string content(contentUtf8, [[self.macroContent stringValue] lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
 
-    addMacro(text, content);
+    NSString* error = nil;
+    switch (addMacro(text, content)) {
+        case MacroAdded: break;
+        case MacroNameInvalidLength: error = @"Từ gõ tắt quá dài (tối đa 255 byte)."; break;
+        case MacroContentTooLong: error = @"Nội dung gõ tắt quá dài (tối đa 65535 byte)."; break;
+        case MacroInvalidText: error = @"Nội dung có ký tự không hợp lệ."; break;
+        case MacroListFull: error = @"Danh sách gõ tắt đã đầy (tối đa 65535 mục)."; break;
+    }
+    if (error) {
+        [self showMessage:error];
+        return;
+    }
     self.macroName.stringValue = @"";
     self.macroContent.stringValue = @"";
     [self.macroName becomeFirstResponder];
@@ -97,8 +115,13 @@
         [alert setMessageText:@"Dữ liệu gõ tắt"];
         [alert setAlertStyle:NSCriticalAlertStyle];
         [alert beginSheetModalForWindow:self.view.window completionHandler:^(NSModalResponse returnCode) {
-            readFromFile(openPanel.URL.path.UTF8String, returnCode == 1000);
+            int rejected = readFromFile(openPanel.URL.path.UTF8String, returnCode == 1000);
             [self saveAndReload];
+            if (rejected > 0) {
+                //the confirmation sheet must be gone before another one can open
+                [alert.window orderOut:nil];
+                [self showMessage:[NSString stringWithFormat:@"Đã bỏ qua %d mục không hợp lệ hoặc vượt giới hạn.", rejected]];
+            }
         }];
     }
 }
@@ -130,7 +153,7 @@
 - (void)controlTextDidChange:(NSNotification *)notification {
     NSTextField *textField = [notification object];
     if (textField == self.macroName) {
-        string text = [[self.macroName stringValue] UTF8String];
+        string text = [[self.macroName stringValue] UTF8String] ?: "";
         if (hasMacro(text)) {
             [self.buttonAdd setTitle:MACRO_EDIT_TEXT];
         } else {

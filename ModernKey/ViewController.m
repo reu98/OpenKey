@@ -15,6 +15,8 @@ extern AppDelegate* appDelegate;
 extern void OnSpellCheckingChanged(void);
 
 ViewController* viewController;
+extern int vInputType;
+extern int vCodeTable;
 extern int vFreeMark;
 extern int vCheckSpelling;
 extern int vUseModernOrthography;
@@ -385,11 +387,9 @@ extern int vPerformLayoutCompat;
         self.EngButton.state = NSControlStateValueOn;
     }
     
-    NSInteger intInputType = [[NSUserDefaults standardUserDefaults] integerForKey:@"InputType"];
-    [self.popupInputType selectItemAtIndex:intInputType];
-    
-    NSInteger intCodeTable = [[NSUserDefaults standardUserDefaults] integerForKey:@"CodeTable"];
-    [self.popupCode selectItemAtIndex:intCodeTable];
+    //already normalized by AppDelegate
+    [self.popupInputType selectItemAtIndex:vInputType];
+    [self.popupCode selectItemAtIndex:vCodeTable];
     
     //option
     NSInteger showui = [[NSUserDefaults standardUserDefaults] integerForKey:@"ShowUIOnStartup"];

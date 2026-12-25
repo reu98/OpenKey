@@ -89,7 +89,7 @@ extern "C" {
     void OpenKeyInit() {
         //load saved data
         vFreeMark = 0;//(int)[[NSUserDefaults standardUserDefaults] integerForKey:@"FreeMark"];
-        LOAD_DATA(vCodeTable, CodeTable); if (vCodeTable < 0) vCodeTable = 0;
+        vCodeTable = normalizeCodeTable([[NSUserDefaults standardUserDefaults] integerForKey:@"CodeTable"]);
         LOAD_DATA(vCheckSpelling, Spelling);
         LOAD_DATA(vQuickTelex, QuickTelex);
         LOAD_DATA(vUseModernOrthography, ModernOrthography);
@@ -122,11 +122,11 @@ extern "C" {
         
         //init and load macro data
         NSUserDefaults *prefs = [NSUserDefaults standardUserDefaults];
-        NSData *data = [prefs objectForKey:@"macroData"];
+        NSData *data = [prefs dataForKey:@"macroData"];
         initMacroMap((Byte*)data.bytes, (int)data.length);
         
         //init and load smart switch key data
-        data = [prefs objectForKey:@"smartSwitchKey"];
+        data = [prefs dataForKey:@"smartSwitchKey"];
         initSmartSwitchKey((Byte*)data.bytes, (int)data.length);
         
         //init convert tool
@@ -136,8 +136,8 @@ extern "C" {
         convertToolToCapsFirstLetter = [prefs boolForKey:@"convertToolToCapsFirstLetter"];
         convertToolToCapsEachWord = [prefs boolForKey:@"convertToolToCapsEachWord"];
         convertToolRemoveMark = [prefs boolForKey:@"convertToolRemoveMark"];
-        convertToolFromCode = [prefs integerForKey:@"convertToolFromCode"];
-        convertToolToCode = [prefs integerForKey:@"convertToolToCode"];
+        convertToolFromCode = normalizeCodeTable([prefs integerForKey:@"convertToolFromCode"]);
+        convertToolToCode = normalizeCodeTable([prefs integerForKey:@"convertToolToCode"]);
         convertToolHotKey = (int)[prefs integerForKey:@"convertToolHotKey"];
         if (convertToolHotKey == 0) {
             convertToolHotKey = EMPTY_HOTKEY;
@@ -163,7 +163,12 @@ extern "C" {
     }
     
     NSString* ConvertUtil(NSString* str) {
-        return [NSString stringWithUTF8String:convertUtil([str UTF8String]).c_str()];
+        const char* utf8 = [str UTF8String]; //NULL for a lone surrogate
+        //a NUL would cut the rest of the text off
+        if (utf8 == NULL || strlen(utf8) != [str lengthOfBytesUsingEncoding:NSUTF8StringEncoding]) return nil;
+        string converted = convertUtil(utf8);
+        if (converted.empty() && str.length > 0) return nil;
+        return [NSString stringWithUTF8String:converted.c_str()];
     }
     
     BOOL containUnicodeCompoundApp(NSString* topApp) {

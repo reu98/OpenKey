@@ -26,7 +26,20 @@ static Uint16 _kChar = 0;
 static Uint32 _charBuff;
 static int _kMacro;
 
-static void convert(const string& str, vector<Uint32>& outData) {
+//names and typed keys are looked up in Unicode: other tables share codes between letters
+static const int KEY_CODE_TABLE = 0;
+
+//the conversion stops at a NUL, so it cannot validate or key what follows one
+static bool hasNul(const string& str) {
+    return str.find('\0') != string::npos;
+}
+
+//a leading NUL gives an empty result too, and earlier versions saved such entries
+static bool isValidText(const string& str) {
+    return str.empty() || str[0] == '\0' || !utf8ToWideString(str).empty();
+}
+
+static void convert(const string& str, vector<Uint32>& outData, const int& codeTable) {
     outData.clear();
     wstring data = utf8ToWideString(str);
     Uint32 t = 0;
@@ -48,7 +61,7 @@ static void convert(const string& str, vector<Uint32>& outData) {
             for (int j = 0; j < it->second.size(); j++) {
                 if ((Uint16)t == it->second[j]) {
                     kSign = 0;
-                    outData.push_back(_codeTable[vCodeTable][it->first][k] | CHAR_CODE_MASK);
+                    outData.push_back(_codeTable[codeTable][it->first][k] | CHAR_CODE_MASK);
                     break;
                 }//end if
                 k++;
@@ -79,31 +92,34 @@ static void convert(const string& str, vector<Uint32>& outData) {
  */
 void initMacroMap(const Byte* pData, const int& size) {
     macroMap.clear();
+    if (size < 2) return;
     Uint16 macroCount = 0;
-    Uint32 cursor = 0;
-    if (size >= 2) {
-        memcpy(&macroCount, pData + cursor, 2);
-        cursor+=2;
-    }
+    memcpy(&macroCount, pData, 2);
+    Uint32 cursor = 2;
     Uint8 macroTextSize;
     Uint16 macroContentSize;
     for (int i = 0; i < macroCount; i++) {
+        //stop at the first damaged entry: everything after it is out of step
+        if (cursor >= (Uint32)size) break;
         macroTextSize = pData[cursor++];
+        if (macroTextSize == 0 || cursor + macroTextSize + 2 > (Uint32)size) break;
         string macroText((char*)pData + cursor, macroTextSize);
         cursor += macroTextSize;
         
         memcpy(&macroContentSize, pData + cursor, 2);
         cursor+=2;
+        if (cursor + macroContentSize > (Uint32)size) break;
         string macroContent((char*)pData + cursor, macroContentSize);
         cursor += macroContentSize;
+        if (!isValidText(macroText) || !isValidText(macroContent)) break;
         
         MacroData data;
         data.macroText = macroText;
         data.macroContent = macroContent;
         
         vector<Uint32> key;
-        convert(macroText, key);
-        convert(macroContent, data.macroContentCode);
+        convert(macroText, key, KEY_CODE_TABLE);
+        convert(macroContent, data.macroContentCode, vCodeTable);
         
         macroMap[key] = data;
     }
@@ -129,7 +145,7 @@ void getMacroSaveData(vector<Byte>& outData) {
     }
 }
 
-static bool modifyCaseUnicode(Uint32& code, const bool& isUpperCase=true) {
+static bool modifyCaseUnicode(Uint32& code, const int& codeTable, const bool& isUpperCase=true) {
     _charBuff = code;
     if (!(code & CHAR_CODE_MASK)) { //for normal char
         code &= isUpperCase ? CAPS_MASK :  ~CAPS_MASK;
@@ -137,14 +153,14 @@ static bool modifyCaseUnicode(Uint32& code, const bool& isUpperCase=true) {
     }
     
     //for unicode character
-    for (map<Uint32, vector<Uint16>>::iterator it = _codeTable[vCodeTable].begin(); it != _codeTable[vCodeTable].end(); ++it) {
+    for (map<Uint32, vector<Uint16>>::iterator it = _codeTable[codeTable].begin(); it != _codeTable[codeTable].end(); ++it) {
         for (_kMacro = 0; _kMacro < it->second.size(); _kMacro++) {
             if ((Uint16)code == it->second[_kMacro]) {
                 if (_kMacro % 2 == 0 && !isUpperCase)
                     _kMacro++;
                 else if (_kMacro % 2 != 0 && isUpperCase)
                     _kMacro--;
-                code = _codeTable[vCodeTable][it->first][_kMacro] | CHAR_CODE_MASK;
+                code = _codeTable[codeTable][it->first][_kMacro] | CHAR_CODE_MASK;
                 return code != _charBuff;;
             }//end if
         }
@@ -154,7 +170,7 @@ static bool modifyCaseUnicode(Uint32& code, const bool& isUpperCase=true) {
 
 bool findMacro(vector<Uint32>& key, vector<Uint32>& macroContentCode) {
     for (c = 0; c < key.size(); c++) {
-        key[c] = getCharacterCode(key[c]);
+        key[c] = getCharacterCode(key[c], KEY_CODE_TABLE);
     }
     if (macroMap.find(key) != macroMap.end()) {
         macroContentCode.clear();
@@ -164,14 +180,14 @@ bool findMacro(vector<Uint32>& key, vector<Uint32>& macroContentCode) {
     }
     if (vAutoCapsMacro) {
         _macroFlag = false;
-        if (key.size() > 1 && modifyCaseUnicode(key[1], false)) {
+        if (key.size() > 1 && modifyCaseUnicode(key[1], KEY_CODE_TABLE, false)) {
             _macroFlag = true;
             for (c = 2; c < key.size(); c++) {
-                modifyCaseUnicode(key[c], false);
+                modifyCaseUnicode(key[c], KEY_CODE_TABLE, false);
             }
         }
         
-        if (key.size() > 0 && modifyCaseUnicode(key[0], false)) {
+        if (key.size() > 0 && modifyCaseUnicode(key[0], KEY_CODE_TABLE, false)) {
             if (macroMap.find(key) != macroMap.end()) {
                 macroContentCode.clear();
                 MacroData data = macroMap[key];
@@ -185,7 +201,7 @@ bool findMacro(vector<Uint32>& key, vector<Uint32>& macroContentCode) {
                             continue;
                         }
                         if (macroContentCode[c] & CHAR_CODE_MASK) {
-                            modifyCaseUnicode(macroContentCode[c]);
+                            modifyCaseUnicode(macroContentCode[c], vCodeTable);
                         }
                     }
                 }
@@ -198,7 +214,7 @@ bool findMacro(vector<Uint32>& key, vector<Uint32>& macroContentCode) {
 
 bool hasMacro(const string& macroName) {
     vector<Uint32> key;
-    convert(macroName, key);
+    convert(macroName, key, KEY_CODE_TABLE);
     return (macroMap.find(key) != macroMap.end());
 }
 
@@ -213,25 +229,32 @@ void getAllMacro(vector<vector<Uint32>>& keys, vector<string>& macroTexts, vecto
     }
 }
 
-bool addMacro(const string& macroText, const string& macroContent) {
+MacroAddResult addMacro(const string& macroText, const string& macroContent) {
+    //limits of the saved format: 1-byte name length, 2-byte content length and entry count
+    if (macroText.empty() || macroText.size() > 0xFF) return MacroNameInvalidLength;
+    if (macroContent.size() > 0xFFFF) return MacroContentTooLong;
+    if (hasNul(macroText) || hasNul(macroContent)) return MacroInvalidText;
+    if (!isValidText(macroText) || !isValidText(macroContent)) return MacroInvalidText;
+    
     vector<Uint32> key;
-    convert(macroText, key);
+    convert(macroText, key, KEY_CODE_TABLE);
     if (macroMap.find(key) == macroMap.end()) { //add new macro
+        if (macroMap.size() >= 0xFFFF) return MacroListFull;
         MacroData data;
         data.macroText = macroText;
         data.macroContent = macroContent;
-        convert(macroContent, data.macroContentCode);
+        convert(macroContent, data.macroContentCode, vCodeTable);
         macroMap[key] = data;
     } else { //edit this macro
         macroMap[key].macroContent = macroContent;
-        convert(macroContent, macroMap[key].macroContentCode);
+        convert(macroContent, macroMap[key].macroContentCode, vCodeTable);
     }
-    return true;
+    return MacroAdded;
 }
 
 bool deleteMacro(const string& macroText) {
     vector<Uint32> key;
-    convert(macroText, key);
+    convert(macroText, key, KEY_CODE_TABLE);
     if (macroMap.find(key) != macroMap.end()) {
         macroMap.erase(key);
         return true;
@@ -241,7 +264,7 @@ bool deleteMacro(const string& macroText) {
 
 void onTableCodeChange() {
     for (std::map<vector<Uint32>, MacroData>::iterator it = macroMap.begin(); it != macroMap.end(); ++it) {
-        convert(it->second.macroContent, it->second.macroContentCode);
+        convert(it->second.macroContent, it->second.macroContentCode, vCodeTable);
     }
 }
 
@@ -255,7 +278,8 @@ void saveToFile(const string& path) {
     myfile.close();
 }
 
-void readFromFile(const string& path, const bool& append) {
+int readFromFile(const string& path, const bool& append) {
+    int rejected = 0;
     ifstream myfile(path.c_str());
     string line;
     int k = 0;
@@ -283,11 +307,13 @@ void readFromFile(const string& path, const bool& append) {
 					}
 				}
 
-                if (name.compare("") != 0 && !hasMacro(name)) {
-                    addMacro(name, content);
+                if (name.compare("") != 0 && (hasNul(name) || !hasMacro(name))) {
+                    if (addMacro(name, content) != MacroAdded)
+                        rejected++;
                 }
             }
         }
         myfile.close();
     }
+    return rejected;
 }

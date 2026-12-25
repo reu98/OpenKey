@@ -23,6 +23,8 @@ extern void OnTableCodeChange(void);
 extern void OnInputMethodChanged(void);
 extern void RequestNewSession(void);
 extern void OnActiveAppChanged(void);
+extern int normalizeInputType(long value);
+extern int normalizeCodeTable(long value);
 
 //see document in Engine.h
 int vLanguage = 1;
@@ -373,7 +375,7 @@ extern bool convertToolDontAlertWhenCompleted;
     }
     vLanguage = (int)intInputMethod;
     
-    NSInteger intInputType = [[NSUserDefaults standardUserDefaults] integerForKey:@"InputType"];
+    NSInteger intInputType = normalizeInputType([[NSUserDefaults standardUserDefaults] integerForKey:@"InputType"]);
     [mnuTelex setState:NSControlStateValueOff];
     [mnuVNI setState:NSControlStateValueOff];
     [mnuSimpleTelex1 setState:NSControlStateValueOff];
@@ -394,7 +396,7 @@ extern bool convertToolDontAlertWhenCompleted;
     if (vSwitchKeyStatus == 0)
         vSwitchKeyStatus = DEFAULT_SWITCH_STATUS;
     
-    NSInteger intCode = [[NSUserDefaults standardUserDefaults] integerForKey:@"CodeTable"];
+    NSInteger intCode = normalizeCodeTable([[NSUserDefaults standardUserDefaults] integerForKey:@"CodeTable"]);
     [mnuUnicode setState:NSControlStateValueOff];
     [mnuTCVN setState:NSControlStateValueOff];
     [mnuVNIWindows setState:NSControlStateValueOff];
@@ -482,7 +484,7 @@ extern bool convertToolDontAlertWhenCompleted;
             [OpenKeyManager showMessage: nil message:@"Chuyển mã thành công!" subMsg:@"Kết quả đã được lưu trong clipboard."];
         }
     } else {
-        [OpenKeyManager showMessage: nil message:@"Không có dữ liệu trong clipboard!" subMsg:@"Hãy sao chép một đoạn text để chuyển đổi!"];
+        [OpenKeyManager showMessage: nil message:@"Không có dữ liệu chuyển đổi được trong clipboard!" subMsg:@"Hãy sao chép một đoạn text để chuyển đổi!"];
     }
 }
 

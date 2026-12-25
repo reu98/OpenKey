@@ -7,6 +7,7 @@
 //
 #include <iostream>
 #include <algorithm>
+#include <stdexcept>
 #include "Engine.h"
 #include <string.h>
 #include <list>
@@ -121,11 +122,24 @@ void insertMark(const Uint32& markMask, const bool& canModifyFlag=true);
 
 static std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
 wstring utf8ToWideString(const string& str) {
-    return converter.from_bytes(str.c_str());
+    try {
+        return converter.from_bytes(str.c_str());
+    } catch (const std::range_error&) {
+        return wstring();
+    }
 }
 
 string wideStringToUtf8(const wstring& str) {
-    return converter.to_bytes(str.c_str());
+    try {
+        return converter.to_bytes(str.c_str());
+    } catch (const std::range_error&) {
+        return string();
+    }
+}
+
+extern "C" int normalizeInputType(long value) {
+    const long count = sizeof(ProcessingChar) / sizeof(ProcessingChar[0]);
+    return value >= 0 && value < count ? (int)value : 0;
 }
 
 void* vKeyInit() {
@@ -494,7 +508,7 @@ void checkCorrectVowel(vector<vector<Uint16>>& charset, int& i, int& k, const Ui
     }
 }
 
-Uint32 getCharacterCode(const Uint32& data) {
+Uint32 getCharacterCode(const Uint32& data, const int& codeTable) {
     capsElem = (data & CAPS_MASK) ? 0 : 1;
     key = data & CHAR_MASK;
     if (data & MARK_MASK) { //has mark
@@ -533,18 +547,18 @@ Uint32 getCharacterCode(const Uint32& data) {
         } else if (data & TONEW_MASK) {
             key |= TONEW_MASK;
         }
-        if (_codeTable[vCodeTable].find(key) == _codeTable[vCodeTable].end())
+        if (_codeTable[codeTable].find(key) == _codeTable[codeTable].end())
             return data; //not found
         
-        return _codeTable[vCodeTable][key][markElem] | CHAR_CODE_MASK;
+        return _codeTable[codeTable][key][markElem] | CHAR_CODE_MASK;
     } else { //doesn't has mark
-        if (_codeTable[vCodeTable].find(key) == _codeTable[vCodeTable].end())
+        if (_codeTable[codeTable].find(key) == _codeTable[codeTable].end())
             return data; //not found
         
         if (data & TONE_MASK) {
-            return _codeTable[vCodeTable][key][capsElem] | CHAR_CODE_MASK;
+            return _codeTable[codeTable][key][capsElem] | CHAR_CODE_MASK;
         } else if (data & TONEW_MASK) {
-            return _codeTable[vCodeTable][key][capsElem + 2] | CHAR_CODE_MASK;
+            return _codeTable[codeTable][key][capsElem + 2] | CHAR_CODE_MASK;
         } else {
             return data; //not found
         }

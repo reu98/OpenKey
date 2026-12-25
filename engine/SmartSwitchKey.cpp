@@ -16,19 +16,24 @@ static map<string, Int8> _smartSwitchKeyData;
 static string _cacheKey = ""; //use cache for faster
 static Int8 _cacheData = 0; //use cache for faster
 
+//limits of the saved format: 1-byte identifier length, 2-byte entry count
+static bool canStore(const string& bundleId) {
+    return bundleId.size() <= 0xFF &&
+        (_smartSwitchKeyData.size() < 0xFFFF || _smartSwitchKeyData.count(bundleId));
+}
+
 void initSmartSwitchKey(const Byte* pData, const int& size) {
     _smartSwitchKeyData.clear();
-    if (pData == NULL) return;
+    if (pData == NULL || size < 2) return;
     Uint16 count = 0;
-    Uint32 cursor = 0;
-    if (size >= 2) {
-        memcpy(&count, pData + cursor, 2);
-        cursor+=2;
-    }
+    memcpy(&count, pData, 2);
+    Uint32 cursor = 2;
     Uint8 bundleIdSize;
     Uint8 value;
     for (int i = 0; i < count; i++) {
+        if (cursor >= (Uint32)size) break;
         bundleIdSize = pData[cursor++];
+        if (cursor + bundleIdSize >= (Uint32)size) break; //identifier and state byte
         string bundleId((char*)pData + cursor, bundleIdSize);
         cursor += bundleIdSize;
         value = pData[cursor++];
@@ -60,6 +65,7 @@ int getAppInputMethodStatus(const string& bundleId, const int& currentInputMetho
         _cacheData = _smartSwitchKeyData[bundleId];
         return _cacheData;
     }
+    if (!canStore(bundleId)) return -1;
     _cacheKey = bundleId;
     _cacheData = currentInputMethod;
     _smartSwitchKeyData[bundleId] = _cacheData;
@@ -67,6 +73,7 @@ int getAppInputMethodStatus(const string& bundleId, const int& currentInputMetho
 }
 
 void setAppInputMethodStatus(const string& bundleId, const int& language) {
+    if (!canStore(bundleId)) return;
     _smartSwitchKeyData[bundleId] = language;
     _cacheKey = bundleId;
     _cacheData = language;
