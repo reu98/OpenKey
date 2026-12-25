@@ -309,7 +309,7 @@
 				233C4A71231F938800DD7052 /* ConvertTool.h */,
 			);
 			name = engine;
-			path = ../engine;
+			path = engine;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */

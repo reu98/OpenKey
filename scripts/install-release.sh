@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PROJECT="$ROOT/Sources/OpenKey/macOS/OpenKey.xcodeproj"
+PROJECT="$ROOT/OpenKey.xcodeproj"
 BUNDLE_ID="com.tuyenmai.openkey"
 DEST="/Applications/OpenKey.app"
 BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/openkey-build.XXXXXX")"
