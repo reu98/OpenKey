@@ -87,6 +87,7 @@ vector<Uint32> _typingStatesData;
  * Use for restore key if invalid word
  */
 static Uint32 KeyStates[MAX_BUFF];
+static Byte KeyStateOwner[MAX_BUFF]; //length of the word up to the character that the key made or changed
 static Byte _stateIndex = 0;
 
 static bool tempDisableKey = false;
@@ -381,10 +382,71 @@ void insertState(const Uint16& keyCode, const bool& isCaps) {
         //left shift
         for (iii = 0; iii < MAX_BUFF - 1; iii++) {
             KeyStates[iii] = KeyStates[iii + 1];
+            KeyStateOwner[iii] = KeyStateOwner[iii + 1];
         }
         KeyStates[_stateIndex-1] = keyCode | (isCaps ? CAPS_MASK : 0);
     } else {
         KeyStates[_stateIndex++] = keyCode | (isCaps ? CAPS_MASK : 0);
+    }
+}
+
+void setLastStateOwner(const Uint32* oldWord, const Byte& oldIndex) {
+    if (_stateIndex == 0)
+        return;
+    KeyStateOwner[_stateIndex - 1] = _index;
+    if (_index != oldIndex)
+        return;
+    for (i = 0; i < _index; i++) {
+        if (TypingWord[i] & ~oldWord[i] & (TONE_MASK | TONEW_MASK | MARK_MASK)) {
+            KeyStateOwner[_stateIndex - 1] = i + 1;
+            return;
+        }
+    }
+}
+
+//remove the keys of the characters after the current end of the word
+void removeDeletedStates() {
+    j = 0;
+    for (i = 0; i < _stateIndex; i++) {
+        if (KeyStateOwner[i] <= _index) {
+            KeyStates[j] = KeyStates[i];
+            KeyStateOwner[j++] = KeyStateOwner[i];
+        }
+    }
+    _stateIndex = j;
+}
+
+//a word that comes back from the history has no key states, so make them from its characters
+void rebuildStates() {
+    static const Uint32 marks[] = {MARK1_MASK, MARK2_MASK, MARK3_MASK, MARK4_MASK, MARK5_MASK};
+    const Uint16* keys = ProcessingChar[vInputType];
+    _stateIndex = 0;
+    for (i = 0; i < _index; i++) {
+        const Uint32 data = TypingWord[i];
+        const Uint16 chr = CHR(i);
+        const bool caps = data & CAPS_MASK;
+        vector<Uint32> states;
+        if (data & (CHAR_CODE_MASK | PURE_CHARACTER_MASK)) { //macro content
+            states.push_back(data);
+        } else {
+            const Uint32 capsMask = caps ? CAPS_MASK : 0;
+            const bool standalone = data & STANDALONE_MASK; //one key made the whole letter
+            states.push_back((standalone ? (chr == KEY_O ? KEY_LEFT_BRACKET : KEY_W) : chr) | capsMask);
+            if (data & TONE_MASK)
+                states.push_back((chr == KEY_D ? keys[9] : (vInputType == vVNI ? KEY_6 : chr)) | capsMask);
+            if ((data & TONEW_MASK) && !standalone)
+                states.push_back((vInputType == vVNI && chr != KEY_A ? keys[7] : keys[8]) | capsMask);
+            for (j = 0; j < 5; j++) {
+                if (data & marks[j])
+                    states.push_back(keys[j] | capsMask);
+            }
+        }
+        for (const Uint32& state : states) {
+            if (_stateIndex >= MAX_BUFF)
+                return;
+            KeyStates[_stateIndex] = state;
+            KeyStateOwner[_stateIndex++] = i + 1;
+        }
     }
 }
 
@@ -459,6 +521,8 @@ void restoreLastTypingState() {
                     TypingWord[i] = _typingStatesData[i];
                 }
                 _index = (Byte)_typingStatesData.size();
+                if (_stateIndex == 0)
+                    rebuildStates();
             }
         }
     }
@@ -1003,7 +1067,7 @@ void reverseLastStandaloneChar(const Uint32& keyCode, const bool& isCaps) {
 }
 
 void checkForStandaloneChar(const Uint16& data, const bool& isCaps, const Uint32& keyWillReverse) {
-    if (CHR(_index - 1) == keyWillReverse && TypingWord[_index - 1] & TONEW_MASK) {
+    if (_index > 0 && CHR(_index - 1) == keyWillReverse && TypingWord[_index - 1] & TONEW_MASK) {
         hCode = vWillProcess;
         hBPC = 1;
         hNCC = 1;
@@ -1184,8 +1248,10 @@ void handleMainKey(const Uint16& data, const bool& isCaps) {
                             break;
                         }
                     }
-                    if ((data == KEY_7 && CHR(VEI) == KEY_A && (VEI-1>=0 ? CHR(VEI-1) != KEY_U : true)) || (data == KEY_8 && (CHR(VEI) == KEY_O || CHR(VEI) == KEY_U)))
+                    if ((data == KEY_7 && CHR(VEI) == KEY_A && (VEI-1>=0 ? CHR(VEI-1) != KEY_U : true)) || (data == KEY_8 && (CHR(VEI) == KEY_O || CHR(VEI) == KEY_U))) {
+                        isChanged = false; //the digit stays in the text, so the word must keep it too
                         break;
+                    }
                 }
                 insertW(keyForAEO, isCaps);
             }
@@ -1221,6 +1287,7 @@ bool checkRestoreIfWrongSpelling(const int& handleCode) {
             hNCC = _stateIndex;
             for (i = 0; i < _stateIndex; i++) {
                 TypingWord[i] = KeyStates[i];
+                KeyStateOwner[i] = i + 1;
                 hData[_stateIndex - 1 - i] = TypingWord[i];
             }
             _index = _stateIndex;
@@ -1342,7 +1409,7 @@ void vKeyHandleEvent(const vKeyEvent& event,
             _hasHandledMacro = true;
         } else if ((vQuickStartConsonant || vQuickEndConsonant) && !tempDisableKey && isMacroBreakCode(data)) {
             checkQuickConsonant();
-        } else if (vRestoreIfWrongSpelling && isWordBreak(event, state, data)) { //restore key if wrong spelling with break-key
+        } else if (vRestoreIfWrongSpelling && event != vKeyEvent::Mouse && isWordBreak(event, state, data)) { //restore key if wrong spelling with break-key
             if (!tempDisableKey && vCheckSpelling) {
                 checkSpelling(true); //force check spelling
             }
@@ -1392,6 +1459,7 @@ void vKeyHandleEvent(const vKeyEvent& event,
                 _upperCaseStatus = 0;
         }
     } else if (data == KEY_SPACE) {
+        hExt = 3; //normal key
         if (!tempDisableKey && vCheckSpelling) {
             checkSpelling(true); //force check spelling
         }
@@ -1441,11 +1509,12 @@ void vKeyHandleEvent(const vKeyEvent& event,
                 restoreLastTypingState();
             }
         } else {
-            if (_stateIndex > 0) {
-                _stateIndex--;
-            }
             if (_index > 0){
                 _index--;
+                if (_longWordHelper.empty())
+                    removeDeletedStates();
+                else if (_stateIndex > 0)
+                    _stateIndex--;
                 if (_longWordHelper.size() > 0) {
                     //right shift
                     for (i = MAX_BUFF - 1; i > 0; i--) {
@@ -1492,10 +1561,14 @@ void vKeyHandleEvent(const vKeyEvent& event,
         }
 
         insertState(data, _isCaps); //save state
+        Uint32 oldWord[MAX_BUFF];
+        memcpy(oldWord, TypingWord, sizeof(oldWord));
+        const Byte oldIndex = _index;
         
         if (!IS_SPECIALKEY(data) || tempDisableKey) { //do nothing
             if (vQuickTelex && IS_QUICK_TELEX_KEY(data)) {
                 handleQuickTelex(data, _isCaps);
+                setLastStateOwner(oldWord, oldIndex);
                 return;
             } else {
                 hCode = vDoNothing;
@@ -1510,6 +1583,7 @@ void vKeyHandleEvent(const vKeyEvent& event,
             hExt = 3; //normal key
             handleMainKey(data, _isCaps);
         }
+        setLastStateOwner(oldWord, oldIndex);
 
         if (!vFreeMark && !IS_KEY_D(data)) {
             if (hCode == vDoNothing) {
@@ -1522,6 +1596,8 @@ void vKeyHandleEvent(const vKeyEvent& event,
         if (hCode == vRestore) {
             insertKey(data, _isCaps);
             _stateIndex--;
+            if (_stateIndex > 0)
+                KeyStateOwner[_stateIndex - 1] = _index;
         }
         
         //insert or replace key for macro feature

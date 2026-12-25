@@ -1,5 +1,6 @@
 // Behaviour checks for the engine; run with scripts/test-engine.sh.
 #include <cstdio>
+#include <algorithm>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
@@ -419,9 +420,96 @@ static void testConvert() {
     convertToolToAllCaps = false;
 }
 
+#pragma mark typing
+
+static wchar_t shown(Uint32 data) { return (data & CHAR_CODE_MASK) ? (wchar_t)(data & 0xFFFF) : keyCodeToCharacter(data); }
+
+// Text on screen after typing the keys: '<' is Backspace, '|' a click that moves the caret to a new place.
+static string typeKeys(const char* keys) {
+    vKeyHookState* state = (vKeyHookState*)vKeyInit();
+    startNewSession();
+    vKeyHandleEvent(Mouse, MouseDown, 0);
+    wstring screen;
+    for (; *keys; keys++) {
+        if (*keys == '|') {
+            vKeyHandleEvent(Mouse, MouseDown, 0);
+            screen += L'|';
+            continue;
+        }
+        const Uint32 key = *keys == '<' ? KEY_DELETE : *keys == ' ' ? KEY_SPACE : _characterMap[*keys];
+        vKeyHandleEvent(Keyboard, KeyDown, (Uint16)key, (key & CAPS_MASK) ? 1 : 0);
+        if (state->code == vDoNothing) {
+            if (*keys != '<') screen += *keys;
+            else if (!screen.empty()) screen.pop_back();
+            continue;
+        }
+        CHECK(state->backspaceCount <= screen.size());
+        screen.resize(screen.size() - std::min<size_t>(screen.size(), state->backspaceCount));
+        for (int i = state->newCharCount - 1; i >= 0; i--) screen += shown(state->charData[i]);
+        if (state->code == vRestore || state->code == vRestoreAndStartNewSession) screen += *keys;
+        if (state->code == vRestoreAndStartNewSession) startNewSession();
+    }
+    return wideStringToUtf8(screen);
+}
+
+static void checkKeys(const vector<std::pair<const char*, const char*>>& cases) {
+    for (auto& c : cases) {
+        const string text = typeKeys(c.first);
+        CHECK(text == c.second);
+        if (text != c.second) fprintf(stderr, "  %s: %s, expected %s\n", c.first, text.c_str(), c.second);
+    }
+}
+
+static void testTyping() {
+    vUseMacro = 0;
+    vRestoreIfWrongSpelling = 1;
+    checkKeys({
+        {"dduwowngf ", "đường "}, {"w", "ư"},
+        // restoring a wrong word brings back the keys of the remaining characters only
+        {"chuws<ajk ", "chajk "}, {"dduwowcj<<k ", "dduwk "}, {"dduwowngf<k ", "dduwownfk "},
+        {"userd<s ", "users "},
+        // also for a word that Backspace reached again
+        {"dduwowcj <<<k ", "dduwk "}, {"dduwowngf,<<<<k ", "dduwk "}, {"dduwowngf abc<<<<<<<k ", "dduwk "},
+        {"wng,<<<kb ", "wkb "},
+        // a click ends a wrong word
+        {"vieetk|as", "viêtk|á"},
+    });
+    vInputType = vVNI;
+    for (vCheckSpelling = 0; vCheckSpelling < 2; vCheckSpelling++) {
+        vSetCheckSpelling();
+        checkKeys({
+            {"d9ot87", "đot87"}, {"a8n76", "ăn76"}, {"pho6i87", "phôi87"}, {"o87", "o87"}, {"a76", "a76"}, {"a71", "a71"},
+            {"pho7i", "phơi"}, {"ngu7o7i2", "người"}, {"hoa8n", "hoăn"}, {"thu7a", "thưa"},
+        });
+    }
+    checkKeys({{"d9u7o7ng2,<<<<k ", "d9u7k "}});
+    vInputType = vTelex;
+    vCheckSpelling = 1;
+    vSetCheckSpelling();
+
+    // Space after Backspace is a normal key, not one more deletion
+    vKeyHookState* state = (vKeyHookState*)vKeyInit();
+    typeKeys("ab<");
+    vKeyHandleEvent(Keyboard, KeyDown, KEY_SPACE);
+    CHECK(state->code == vDoNothing && state->extCode == 3);
+
+    std::mt19937 rng(1);
+    const string keys = "aeiouywdsfrxjznghctmpkbl<<< ,[]|AOUDW0123456789";
+    for (int n = 0; n < 4000; n++) {
+        vInputType = n % 4;
+        string word;
+        for (int i = 1 + rng() % 60; i > 0; i--) word += keys[rng() % keys.size()];
+        typeKeys(word.c_str());
+    }
+    vInputType = vTelex;
+    vRestoreIfWrongSpelling = 0;
+    vUseMacro = 1;
+}
+
 int main(int argc, char** argv) {
     const struct { const char* name; void (*run)(); } groups[] = {
         {"text", testText}, {"choices", testChoices}, {"memory", testMemory}, {"macros", testMacros}, {"convert", testConvert},
+        {"typing", testTyping},
     };
     bool ran = false;
     for (auto& g : groups) {
