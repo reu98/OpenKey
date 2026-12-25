@@ -48,6 +48,8 @@ extern int vFixChromiumBrowser;
 extern int vPerformLayoutCompat;
 
 extern "C" {
+    extern void OpenKeyEnableEventTap(void);
+
     //app which must sent special empty character
     NSArray* _niceSpaceApp = @[@"com.sublimetext.3",
                                @"com.sublimetext.2",
@@ -180,13 +182,26 @@ extern "C" {
         return false;
     }
 
+    //macOS turned the tap off, so some events are missing
+    void OnEventTapDisabled() {
+        OpenKeyEnableEventTap();
+        RequestNewSession();
+        _lastFlag = 0;
+        _hasJustUsedHotKey = false;
+    }
+
     BOOL isSpotlightVisible() {
         NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
                                                                         kCGNullWindowID));
         for (NSDictionary *window in windows) {
-            if ([[window objectForKey:(__bridge NSString *)kCGWindowOwnerName] isEqualToString:@"Spotlight"]) {
+            NSString *owner = [window objectForKey:(__bridge NSString *)kCGWindowOwnerName];
+            //macOS 27 shows the Spotlight panel from the Siri process
+            if (![owner isEqualToString:@"Spotlight"] && ![owner isEqualToString:@"Siri"])
+                continue;
+            //a closed panel can stay in the list, transparent or at the level of normal windows
+            if ([[window objectForKey:(__bridge NSString *)kCGWindowAlpha] doubleValue] > 0 &&
+                [[window objectForKey:(__bridge NSString *)kCGWindowLayer] intValue] > 0)
                 return true;
-            }
         }
         return false;
     }
@@ -375,7 +390,7 @@ extern "C" {
         CGEventTapPostEvent(_proxy, eventBackSpaceDown);
         CGEventTapPostEvent(_proxy, eventBackSpaceUp);
         
-        if (IS_DOUBLE_CODE(vCodeTable)) { //VNI or Unicode Compound
+        if (IS_DOUBLE_CODE(vCodeTable) && !_syncKey.empty()) { //VNI or Unicode Compound
             if (_syncKey.back() > 1) {
                 if (!(vCodeTable == 3 && containUnicodeCompoundApp(FRONT_APP))) {
                     CGEventTapPostEvent(_proxy, eventBackSpaceDown);
@@ -397,7 +412,7 @@ extern "C" {
         CGEventTapPostEvent(_proxy, eventVkeyDown);
         CGEventTapPostEvent(_proxy, eventVkeyUp);
         
-        if (IS_DOUBLE_CODE(vCodeTable)) { //VNI or Unicode Compound
+        if (IS_DOUBLE_CODE(vCodeTable) && !_syncKey.empty()) { //VNI or Unicode Compound
             if (_syncKey.back() > 1) {
                 if (!(vCodeTable == 3 && containUnicodeCompoundApp(FRONT_APP))) {
                     CGEventTapPostEvent(_proxy, eventVkeyDown);
@@ -490,6 +505,8 @@ extern "C" {
             if (keyCodeToCharacter(_keycode) != 0) {
                 _newCharSize++;
                 _newCharString[_j++] = keyCodeToCharacter(_keycode | ((_flag & kCGEventFlagMaskAlphaShift) || (_flag & kCGEventFlagMaskShift) ? CAPS_MASK : 0));
+                if (IS_DOUBLE_CODE(vCodeTable))
+                    InsertKeyLength(1);
             } else {
                 _willSendControlKey = true;
             }
@@ -604,6 +621,11 @@ extern "C" {
      * MAIN Callback.
      */
     CGEventRef OpenKeyCallback(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon) {
+        if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+            OnEventTapDisabled();
+            return event;
+        }
+
         //dont handle my event
         if (CGEventGetIntegerValueField(event, kCGEventSourceStateID) == CGEventSourceGetSourceStateID(myEventSource)) {
             return event;
@@ -702,15 +724,14 @@ extern "C" {
             {
                 CFArrayRef languages = (CFArrayRef) TISGetInputSourceProperty(isource, kTISPropertyInputSourceLanguages);
                 
-                if (CFArrayGetCount(languages) > 0) {
-                    CFStringRef langRef = (CFStringRef)CFArrayGetValueAtIndex(languages, 0);
-                    NSString *currentLanguage = (__bridge NSString *)langRef;
-                    if(![currentLanguage isLike:@"en"]){
-                        return event;
-                    }
-                    CFRelease(langRef);
-                    CFRelease(isource);
+                BOOL isOtherLanguage = NO;
+                if (languages != NULL && CFArrayGetCount(languages) > 0) {
+                    NSString *currentLanguage = (__bridge NSString *)CFArrayGetValueAtIndex(languages, 0);
+                    isOtherLanguage = ![currentLanguage isLike:@"en"];
                 }
+                CFRelease(isource); //owns the languages too
+                if (isOtherLanguage)
+                    return event;
             }
         }
         

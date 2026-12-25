@@ -34,9 +34,16 @@ static CFRunLoopSourceRef runLoopSource;
     return _isInited;
 }
 
+void OpenKeyEnableEventTap(void) {
+    if (eventTap)
+        CGEventTapEnable(eventTap, true);
+}
+
 +(BOOL)initEventTap {
-    if (_isInited)
+    if (_isInited) {
+        OpenKeyEnableEventTap();
         return true;
+    }
     
     //init modernKey
     OpenKeyInit();
