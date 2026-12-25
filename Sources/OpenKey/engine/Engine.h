@@ -183,7 +183,7 @@ extern int vOtherLanguage;
 
 /**
  * 0: No; 1: Yes
- * Temporarily turn off OpenKey  by hot key (Command on mac, Alt on Windows and Linux)
+ * Temporarily turn off OpenKey  by hot key (Command)
  */
 extern int vTempOffOpenKey;
 
